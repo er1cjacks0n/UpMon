@@ -1,0 +1,98 @@
+// UpMon configuration. Lines starting with // are comments.
+// Copy this file to config.json and edit that (UpMon does it for you on first run).
+// config.json is ignored by git, so your real hosts, webhook and email settings stay private.
+// After editing, the running monitor picks up changes automatically on its next check.
+{
+  "Settings": {
+    "DashboardTitle": "UpMon",
+    // Default colour theme: "dark", "light", or "auto" (follow the viewer's Windows setting).
+    // Viewers can still flip it with the button on the dashboard; their choice is remembered in their browser.
+    "Theme": "dark",
+    // Logo shown top-left. .png or .jpg (also .gif/.svg/.webp). Relative paths are relative to this file.
+    // Leave empty ("") for no logo. A transparent PNG looks best on both themes.
+    // Put your own logo next to config.json as logo.png (ignored by git) and set "LogoPath": "logo.png".
+    "LogoPath": "assets/logo-example.png",
+    // Logo height in pixels (width scales automatically, max 220px).
+    "LogoHeight": 44,
+    // Vendor status page cards show a history bar built from the vendor's own incident records
+    // (Atlassian Statuspage and Google types). Nothing is stored locally. Max 168 (7 days).
+    // Add "ShowHistory": false to a status page entry to hide its bar.
+    "HistoryHours": 24,
+    // How often to re-download vendor incident history (minutes). Current status is still checked every interval.
+    "HistoryRefreshMinutes": 5,
+    // How often to check everything (seconds).
+    "IntervalSeconds": 60,
+    // Per-request timeout (seconds).
+    "TimeoutSeconds": 10,
+    // Websites/servers must fail this many checks in a row before an alert goes out (avoids blips).
+    // Vendor status pages alert on the first change, since they're already authoritative.
+    "FailuresBeforeAlert": 2,
+    // Where dashboard.html / status.json are written. Relative paths are relative to this file.
+    // Point this at a network share (\\\\fileserver\\it\\status) so everyone on the team can open the dashboard.
+    "OutputFolder": "output",
+    "MaxParallel": 16,
+    "OpenDashboardOnStart": true
+  },
+
+  "Alerts": {
+    "AlertOnRecovery": true,
+    "Email": {
+      "Enabled": false,
+      "SmtpServer": "smtp.office365.com",
+      "Port": 587,
+      "UseSsl": true,
+      "From": "it-monitor@yourcompany.com",
+      "To": [ "it-team@yourcompany.com" ],
+      // Created by:  .\UpMon.ps1 -SaveSmtpCredential   (leave the file absent for an anonymous relay)
+      "CredentialFile": "smtp-credential.xml"
+    },
+    "Teams": {
+      "Enabled": false,
+      // Teams channel > ... > Workflows > "Post to a channel when a webhook request is received". Paste the URL here.
+      "WebhookUrl": ""
+    }
+  },
+
+  // ---- Vendor status pages ----------------------------------------------------------------
+  // Type: "auto" (default; detects Atlassian Statuspage and Instatus), "statuspage", "instatus",
+  //       "statusio" (needs PageId), "slack", "google", "rss".
+  // Optional "Components": ["name", ...] limits a Statuspage/Google entry to the parts you use.
+  "StatusPages": [
+    { "Name": "Jira", "Url": "https://jira-software.status.atlassian.com" },
+    { "Name": "Confluence", "Url": "https://confluence.status.atlassian.com" },
+    { "Name": "GitHub", "Url": "https://www.githubstatus.com" },
+    { "Name": "Zoom", "Url": "https://status.zoom.us" },
+    { "Name": "Cloudflare", "Url": "https://www.cloudflarestatus.com" },
+    { "Name": "Dropbox", "Url": "https://status.dropbox.com" },
+    { "Name": "Slack", "Type": "slack" },
+    { "Name": "Google Workspace", "Type": "google",
+      "Url": "https://www.google.com/appsstatus/dashboard/incidents.json",
+      "Link": "https://www.google.com/appsstatus/dashboard/",
+      "Components": [ "Gmail", "Google Drive", "Google Meet" ] },
+    { "Name": "Microsoft Azure", "Type": "rss",
+      "Url": "https://azure.status.microsoft/en-us/status/feed/",
+      "Link": "https://azure.status.microsoft/en-us/status", "RecentHours": 6 }
+  ],
+
+  // ---- Cloud websites without a status page -----------------------------------------------
+  // ExpectedStatus: list of OK HTTP codes (default: any 2xx/3xx).
+  // Contains: text that must appear on the page (catches "200 OK" error pages).
+  // SlowMs: mark Degraded if the response takes longer than this.
+  "Websites": [
+    { "Name": "Microsoft 365 portal", "Url": "https://www.office.com", "SlowMs": 5000 },
+    { "Name": "Company website", "Url": "https://www.example.com", "Contains": "Example Domain", "SlowMs": 3000 }
+  ],
+
+  // ---- On-premise Windows servers ---------------------------------------------------------
+  // Ping: true/false (turn off if ICMP is blocked).  Ports: TCP ports that must accept connections.
+  // Services: Windows service names or display names that must be Running (needs admin rights on the target).
+  // Remove "Disabled": true once you've filled in a real host.
+  "Servers": [
+    { "Name": "DC01 (Domain Controller)", "Host": "dc01.corp.local", "Ping": true,
+      "Ports": [ 53, 389, 445 ], "Services": [ "NTDS", "DNS", "Netlogon" ], "Disabled": true },
+    { "Name": "SQL01", "Host": "sql01.corp.local", "Ping": true,
+      "Ports": [ 1433 ], "Services": [ "MSSQLSERVER", "SQLSERVERAGENT" ], "Disabled": true },
+    { "Name": "FILE01", "Host": "file01.corp.local", "Ports": [ 445 ], "Services": [ "LanmanServer" ], "Disabled": true },
+    { "Name": "Web app (IIS)", "Host": "app01.corp.local", "Ports": [ 443 ], "Services": [ "W3SVC" ], "Disabled": true }
+  ]
+}

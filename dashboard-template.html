@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<script>
+  // Theme: the viewer's own choice (saved in this browser) wins; otherwise the config default.
+  (function () {
+    var def = '__THEME__', saved = null;
+    try { saved = localStorage.getItem('upmon-theme'); } catch (e) {}
+    var theme = saved || def;
+    if (theme === 'auto') theme = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+  })();
+</script>
+<style>
+  /* Dark is the default palette; light applies when <html data-theme="light">. */
+  :root {
+    color-scheme: dark;
+    --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #98a1b3; --line: #2b313d;
+    --ok: #3ccf7d; --ok-bg: #173325; --maint: #6ea2ff; --maint-bg: #1a2742;
+    --warn: #f0b545; --warn-bg: #3a2e14; --bad: #ff6b6b; --bad-bg: #401c1f; --unk: #98a1b3; --unk-bg: #262b35;
+    --stale-text: #12151b;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #e3e6ec;
+    --ok: #1f9d55; --ok-bg: #e6f6ed; --maint: #2f6fd6; --maint-bg: #e8f0fd;
+    --warn: #b7791f; --warn-bg: #fdf3e1; --bad: #d03838; --bad-bg: #fde8e8; --unk: #7a8294; --unk-bg: #eef0f3;
+    --stale-text: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .logo { height: var(--logo-h, 44px); max-width: 220px; object-fit: contain; display: block; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  button.toggle { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.toggle[aria-pressed="true"] { background: var(--text); color: var(--panel); border-color: var(--text); }
+  main { padding: 20px 28px 40px; max-width: 1600px; margin: 0 auto; }
+
+  .banner { border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; display: flex; gap: 14px; align-items: flex-start; font-weight: 600; font-size: 15px; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad); }
+  .banner.warn { background: var(--warn-bg); color: var(--warn); }
+  .banner ul { margin: 6px 0 0; padding-left: 18px; font-weight: 400; color: var(--text); font-size: 14px; }
+  .banner a { color: inherit; }
+  .stale { background: var(--bad); color: var(--stale-text); }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 26px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  .tile .n { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+
+  section { margin-bottom: 30px; }
+  section h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  section h2 .count { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 96px; }
+  .card.problem { box-shadow: 0 0 0 1px var(--c) inset; }
+  .card .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .card .name { font-weight: 600; font-size: 15px; word-break: break-word; }
+  .card .group { color: var(--muted); font-size: 12px; }
+  .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; color: var(--c); background: var(--cb); white-space: nowrap; }
+  .summary { color: var(--text); }
+  .card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 5px; background: var(--ok-bg); color: var(--ok); }
+  .chip.fail { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+  .foot a { color: var(--muted); }
+
+  .s-Operational { --c: var(--ok); --cb: var(--ok-bg); }
+  .s-Maintenance { --c: var(--maint); --cb: var(--maint-bg); }
+  .s-Degraded { --c: var(--warn); --cb: var(--warn-bg); }
+  .s-Outage { --c: var(--bad); --cb: var(--bad-bg); }
+  .s-Unknown { --c: var(--unk); --cb: var(--unk-bg); }
+  .empty { color: var(--muted); padding: 8px 0; }
+
+  /* Vendor history bar: one block per hour (or per few hours for longer windows), newest on the right. */
+  .hist { margin-top: auto; padding-top: 6px; }
+  .hist + .foot { margin-top: 6px; }
+  .hist .bar { display: flex; gap: 2px; height: 24px; }
+  .hist .blk { flex: 1; border-radius: 2px; background: var(--ok); opacity: .85; min-width: 2px; }
+  .hist .blk:hover { opacity: 1; outline: 2px solid var(--text); outline-offset: 1px; }
+  .hist .blk.l-Degraded { background: var(--warn); }
+  .hist .blk.l-Outage { background: var(--bad); }
+  .hist .blk.l-Maintenance { background: var(--maint); }
+  .hist .blk.l-Notice { background: var(--ok); opacity: .45; }
+  .hist .axis { display: flex; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .hist .axis .pct { color: var(--text); font-weight: 600; }
+  .legend { display: inline-flex; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 400; margin-left: auto; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  body.issues-only .card:not(.problem) { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img id="logo" class="logo" alt="" hidden>
+    <div>
+      <h1 id="title"></h1>
+      <div class="meta" id="meta"></div>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="toggle" id="themeBtn" title="Switch between dark and light mode"></button>
+    <button class="toggle" id="issuesBtn" aria-pressed="false" title="Show only items with problems">Issues only</button>
+  </div>
+</header>
+<main id="app"></main>
+
+<script>
+const DATA = /*__STATUS_DATA__*/null;
+
+const LABEL = { Operational: 'Operational', Maintenance: 'Maintenance', Degraded: 'Degraded', Outage: 'Outage', Unknown: 'Unknown' };
+const RANK = { Outage: 4, Degraded: 3, Unknown: 2, Maintenance: 1, Operational: 0 };
+const SECTIONS = [
+  { kind: 'statuspage', title: 'Vendor status pages' },
+  { kind: 'website', title: 'Cloud websites' },
+  { kind: 'server', title: 'On-premise servers' }
+];
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;   // textContent: vendor text is never treated as HTML
+  return e;
+}
+function ago(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return Math.round(s) + 's';
+  if (s < 5400) return Math.round(s / 60) + ' min';
+  if (s < 172800) return Math.round(s / 3600) + ' h';
+  return Math.round(s / 86400) + ' days';
+}
+function safeHref(u) { return /^https?:\/\//i.test(u || '') ? u : null; }
+
+const LRANK = { Outage: 4, Degraded: 3, Maintenance: 2, Notice: 1 };
+const LNAME = { Outage: 'Outage', Degraded: 'Degraded', Maintenance: 'Maintenance', Notice: 'Notice (no impact)' };
+function fmtTime(d) { return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function fmtDur(ms) {
+  const m = Math.round(ms / 60000);
+  return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '');
+}
+
+function historyBar(h) {
+  const to = new Date(h.To).getTime(), from = new Date(h.From).getTime();
+  const spans = (h.Spans || []).map(s => ({
+    s: Math.max(from, new Date(s.Start).getTime()),
+    e: Math.min(to, s.End ? new Date(s.End).getTime() : to),
+    level: s.Level, name: s.Name
+  })).filter(s => s.e > s.s);
+
+  const bucketH = h.Hours <= 48 ? 1 : (h.Hours <= 96 ? 2 : 4);
+  const n = Math.ceil(h.Hours / bucketH), size = bucketH * 3600000;
+  const wrap = el('div', 'hist');
+  const bar = el('div', 'bar');
+  for (let i = 0; i < n; i++) {
+    const bs = to - (n - i) * size, be = bs + size;
+    const hits = spans.filter(s => s.s < be && s.e > bs);
+    let worst = null;
+    hits.forEach(s => { if (!worst || LRANK[s.level] > LRANK[worst]) worst = s.level; });
+    const b = el('div', 'blk' + (worst ? ' l-' + worst : ''));
+    b.title = fmtTime(new Date(bs)) + ' – ' + fmtTime(new Date(be)) + '  ' + new Date(bs).toLocaleDateString() + '\n' +
+      (hits.length ? hits.map(s => '• ' + (LNAME[s.level] || s.level) + ': ' + s.name).join('\n') : 'No incidents');
+    bar.appendChild(b);
+  }
+  wrap.appendChild(bar);
+
+  // Share of the window with no impacting incident (maintenance and no-impact notices don't count).
+  const bad = spans.filter(s => s.level === 'Outage' || s.level === 'Degraded').sort((a, b) => a.s - b.s);
+  let down = 0, curS = null, curE = null;
+  bad.forEach(s => {
+    if (curE === null || s.s > curE) { if (curE !== null) down += curE - curS; curS = s.s; curE = s.e; }
+    else curE = Math.max(curE, s.e);
+  });
+  if (curE !== null) down += curE - curS;
+  const pct = 100 * (1 - down / (to - from));
+  const pctText = (down === 0 ? '100' : Math.min(99.9, pct).toFixed(1)) + '% incident-free';
+
+  const axis = el('div', 'axis');
+  axis.appendChild(el('span', null, (h.Hours > 24 && h.Hours % 24 === 0 ? (h.Hours / 24) + ' days' : h.Hours + 'h') + ' ago'));
+  const mid = el('span', 'pct', pctText + (down > 0 ? ' · ' + fmtDur(down) + ' affected' : '') + (h.Partial ? ' (partial)' : ''));
+  if (h.Partial) mid.title = 'The vendor only publishes its 50 most recent incidents, which do not reach back over the whole window.';
+  axis.appendChild(mid);
+  axis.appendChild(el('span', null, 'now'));
+  wrap.appendChild(axis);
+  return wrap;
+}
+
+function card(it) {
+  const problem = it.Status !== 'Operational';
+  const c = el('div', 'card s-' + it.Status + (problem ? ' problem' : ''));
+  const top = el('div', 'top');
+  const left = el('div');
+  left.appendChild(el('div', 'name', it.Name));
+  if (it.Group) left.appendChild(el('div', 'group', it.Group));
+  top.appendChild(left);
+  top.appendChild(el('span', 'pill', LABEL[it.Status] || it.Status));
+  c.appendChild(top);
+
+  if (it.Summary) c.appendChild(el('div', 'summary', it.Summary));
+
+  if (it.Checks && it.Checks.length) {
+    const chips = el('div', 'chips');
+    it.Checks.forEach(ch => {
+      const x = el('span', 'chip' + (ch.Ok ? '' : ' fail'), (ch.Ok ? '✓ ' : '✗ ') + ch.Name);
+      x.title = ch.Info || '';
+      chips.appendChild(x);
+    });
+    c.appendChild(chips);
+  }
+  if (it.Details && it.Details.length) {
+    const ul = el('ul');
+    it.Details.forEach(d => ul.appendChild(el('li', null, d)));
+    c.appendChild(ul);
+  }
+
+  if (it.History) c.appendChild(historyBar(it.History));
+
+  const foot = el('div', 'foot');
+  foot.appendChild(el('span', null, it.Since ? (problem ? 'Since ' : 'Up for ') + ago(it.Since) : ''));
+  const href = safeHref(it.Link);
+  if (href) {
+    const a = el('a', null, it.Kind === 'statuspage' ? 'Status page ↗' : 'Open ↗');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener';
+    foot.appendChild(a);
+  }
+  c.appendChild(foot);
+  return c;
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (!DATA || !DATA.items) { app.appendChild(el('div', 'empty', 'No data yet. Is UpMon.ps1 running?')); return; }
+  const items = DATA.items;
+  document.getElementById('title').textContent = DATA.title;
+  if (DATA.logo && /^data:image\//.test(DATA.logo)) {
+    const img = document.getElementById('logo');
+    img.src = DATA.logo; img.hidden = false;
+    if (DATA.logoHeight) img.style.setProperty('--logo-h', DATA.logoHeight + 'px');
+  }
+
+  // Staleness: if the monitor stops, the page must say so rather than show old green lights.
+  const ageSec = (Date.now() - new Date(DATA.generatedAt).getTime()) / 1000;
+  const stale = ageSec > Math.max(180, DATA.intervalSeconds * 3);
+  document.getElementById('meta').textContent =
+    'Updated ' + new Date(DATA.generatedAt).toLocaleTimeString() + ' (' + ago(DATA.generatedAt) + ' ago) · checks every ' +
+    DATA.intervalSeconds + 's' + (DATA.host ? ' · monitor: ' + DATA.host : '');
+
+  if (stale) {
+    const b = el('div', 'banner stale', '⚠ This dashboard has not been updated for ' + ago(DATA.generatedAt) +
+      '. The monitor may have stopped; statuses below are out of date.');
+    app.appendChild(b);
+  }
+
+  const problems = items.filter(i => i.Status !== 'Operational').sort((a, b) => RANK[b.Status] - RANK[a.Status]);
+  const banner = el('div', 'banner ' + (problems.length === 0 ? 'ok' : (problems.some(p => p.Status === 'Outage') ? 'bad' : 'warn')));
+  if (problems.length === 0) {
+    banner.textContent = '✓ All ' + items.length + ' monitored services are operational';
+  } else {
+    const box = el('div');
+    box.appendChild(el('div', null, problems.length + ' of ' + items.length + ' services need attention'));
+    const ul = el('ul');
+    problems.forEach(p => {
+      const li = el('li');
+      li.appendChild(el('strong', null, (LABEL[p.Status] || p.Status) + ': '));
+      li.appendChild(document.createTextNode(p.Name + (p.Summary ? ' — ' + p.Summary : '')));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    banner.appendChild(box);
+  }
+  app.appendChild(banner);
+
+  const tiles = el('div', 'tiles');
+  ['Operational', 'Degraded', 'Outage', 'Maintenance', 'Unknown'].forEach(s => {
+    const n = items.filter(i => i.Status === s).length;
+    if (n === 0 && (s === 'Maintenance' || s === 'Unknown')) return;
+    const t = el('div', 'tile s-' + s);
+    const num = el('div', 'n', String(n));
+    if (n > 0) num.style.color = 'var(--c)';
+    t.appendChild(num);
+    t.appendChild(el('div', 'l', LABEL[s]));
+    tiles.appendChild(t);
+  });
+  app.appendChild(tiles);
+
+  SECTIONS.forEach(sec => {
+    const list = items.filter(i => i.Kind === sec.kind);
+    if (!list.length) return;
+    const s = el('section');
+    const h = el('h2', null, sec.title);
+    const bad = list.filter(i => i.Status !== 'Operational').length;
+    h.appendChild(el('span', 'count', list.length + ' monitored' + (bad ? ' · ' + bad + ' with issues' : '')));
+    const withHist = list.find(i => i.History);
+    if (withHist) {
+      const lg = el('span', 'legend');
+      [['var(--ok)', 'No incidents'], ['var(--warn)', 'Degraded'], ['var(--bad)', 'Outage'], ['var(--maint)', 'Maintenance']].forEach(([c, l]) => {
+        const x = el('span'); const sw = el('i'); sw.style.background = c; x.appendChild(sw); x.appendChild(document.createTextNode(l)); lg.appendChild(x);
+      });
+      lg.appendChild(el('span', null, '· last ' + withHist.History.Hours + 'h, from vendor incident reports'));
+      h.appendChild(lg);
+    }
+    s.appendChild(h);
+    const g = el('div', 'grid');
+    list.forEach(it => g.appendChild(card(it)));
+    s.appendChild(g);
+    if (!bad) s.dataset.allOk = '1';
+    app.appendChild(s);
+  });
+}
+
+// "Issues only" is kept in the URL (#issues) so it survives the auto-refresh.
+const btn = document.getElementById('issuesBtn');
+function applyFilter() {
+  const on = location.hash === '#issues';
+  document.body.classList.toggle('issues-only', on);
+  btn.setAttribute('aria-pressed', String(on));
+}
+btn.addEventListener('click', () => { location.hash = location.hash === '#issues' ? '' : '#issues'; applyFilter(); });
+window.addEventListener('hashchange', applyFilter);
+
+// Theme toggle: remembered per browser, so each viewer can pick their own.
+const themeBtn = document.getElementById('themeBtn');
+function showThemeBtn() {
+  const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+  themeBtn.textContent = dark ? '\u2600 Light' : '\u263e Dark';
+}
+themeBtn.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('upmon-theme', next); } catch (e) {}
+  showThemeBtn();
+});
+
+render();
+applyFilter();
+showThemeBtn();
+const refresh = Math.max(15, (DATA && DATA.intervalSeconds) || 60);
+setTimeout(() => location.reload(), refresh * 1000);
+</script>
+</body>
+</html>
