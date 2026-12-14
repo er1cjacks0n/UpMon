@@ -1,0 +1,6 @@
+# Windows scripts keep Windows line endings so cmd.exe and PowerShell 5.1 read them reliably.
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+*.json text eol=crlf
+*.png  binary
+*.jpg  binary

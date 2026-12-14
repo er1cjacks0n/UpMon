@@ -1,0 +1,10 @@
+# Your real settings: hosts, Teams webhook URL, email addresses. Never commit.
+config.json
+# Encrypted SMTP credential (only decryptable on the PC/account that made it, but still private)
+smtp-credential.xml
+*.cred.xml
+# Live dashboard, status and alert state
+output/
+*.tmp
+# Your company logo (the generic example lives in assets/)
+/logo.*
