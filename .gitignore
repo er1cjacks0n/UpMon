@@ -3,6 +3,8 @@ config.json
 # Encrypted SMTP credential (only decryptable on the PC/account that made it, but still private)
 smtp-credential.xml
 *.cred.xml
+# Automatic backups made when the settings page saves or imports a config
+config-backups/
 # Live dashboard, status and alert state
 output/
 *.tmp

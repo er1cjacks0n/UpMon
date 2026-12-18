@@ -31,7 +31,10 @@
     // Point this at a network share (\\\\fileserver\\it\\status) so everyone on the team can open the dashboard.
     "OutputFolder": "output",
     "MaxParallel": 16,
-    "OpenDashboardOnStart": true
+    "OpenDashboardOnStart": true,
+    // Port for the built-in dashboard and settings page: http://localhost:8765/settings
+    // Only reachable from the PC running UpMon. Set to 0 to turn it off. Changing it needs a restart.
+    "WebPort": 8765
   },
 
   "Alerts": {

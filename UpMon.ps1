@@ -90,6 +90,7 @@ function Read-Config([string]$path) {
         LogoHeight          = [int](Get-Prop $s 'LogoHeight' 44)
         HistoryHours        = [math]::Min(168, [math]::Max(1, [int](Get-Prop $s 'HistoryHours' 24)))
         HistoryRefreshMin   = [math]::Max(1, [int](Get-Prop $s 'HistoryRefreshMinutes' 5))
+        WebPort             = [int](Get-Prop $s 'WebPort' 8765)
     }
     if (@('dark','light','auto') -notcontains $settings.Theme) {
         Write-Warning "Settings.Theme must be dark, light or auto (got '$($settings.Theme)'); using dark."
@@ -801,6 +802,208 @@ function Write-Log([string]$msg, [string]$color = 'Gray') {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg) -ForegroundColor $color
 }
 
+#region ---------- Local web server: dashboard + settings page (localhost only) ---------------
+
+# Runs in its own runspace next to the check loop. It only reads and writes files (config.json,
+# the dashboard, status.json); the main loop notices config changes and re-checks right away.
+$WebServerScript = {
+    param($Shared)
+
+    $ErrorActionPreference = 'Stop'
+    $port = [int]$Shared.Port
+    $configPath = $Shared.ConfigPath
+    $backupDir = Join-Path (Split-Path -Parent $configPath) 'config-backups'
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $allowedHosts = @("localhost:$port", "127.0.0.1:$port")
+    $allowedOrigins = @("http://localhost:$port", "http://127.0.0.1:$port")
+
+    function Log([string]$m) { $Shared.Log.Enqueue($m) }
+
+    function Send($ctx, [int]$code, [string]$type, $body, $headers) {
+        $res = $ctx.Response
+        $res.StatusCode = $code
+        $res.ContentType = $type
+        $res.AddHeader('Cache-Control', 'no-store')
+        $res.AddHeader('X-Content-Type-Options', 'nosniff')
+        if ($headers) { foreach ($k in $headers.Keys) { $res.AddHeader($k, [string]$headers[$k]) } }
+        $bytes = if ($body -is [byte[]]) { $body } else { $utf8.GetBytes([string]$body) }
+        $res.ContentLength64 = $bytes.Length
+        $res.OutputStream.Write($bytes, 0, $bytes.Length)
+    }
+    function Send-Json($ctx, [int]$code, $obj) { Send $ctx $code 'application/json; charset=utf-8' ($obj | ConvertTo-Json -Depth 6 -Compress) $null }
+
+    function Get-ConfigVersion {
+        $i = Get-Item -LiteralPath $configPath
+        return "$($i.LastWriteTimeUtc.Ticks)-$($i.Length)"
+    }
+
+    function Read-Body($req) {
+        if ($req.ContentLength64 -gt 2MB) { throw 'That file is too large to be an UpMon config (over 2 MB).' }
+        $reader = New-Object System.IO.StreamReader($req.InputStream, $utf8)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+
+    # Same rules the monitor relies on, so a bad edit or import is refused instead of breaking monitoring.
+    function Test-ConfigText([string]$text) {
+        $clean = [regex]::Replace($text, '(?m)^\s*//.*$', '')
+        try { $cfg = $clean | ConvertFrom-Json } catch { throw "This isn't valid JSON: $($_.Exception.Message)" }
+        if (-not ($cfg -is [System.Management.Automation.PSCustomObject])) { throw 'The config must be a JSON object, starting with {.' }
+        $names = @($cfg.PSObject.Properties.Name)
+        if (-not (@('Settings', 'Alerts', 'StatusPages', 'Websites', 'Servers') | Where-Object { $names -contains $_ })) {
+            throw "This doesn't look like an UpMon config: it has no Settings, Alerts, StatusPages, Websites or Servers section."
+        }
+        $counts = @{}
+        foreach ($sec in 'StatusPages', 'Websites', 'Servers') {
+            $counts[$sec] = 0
+            if ($names -notcontains $sec -or $null -eq $cfg.$sec) { continue }
+            $seen = @{}
+            $i = 0
+            foreach ($it in @($cfg.$sec)) {
+                $i++
+                if (-not ($it -is [System.Management.Automation.PSCustomObject])) { throw "$sec item $i is not an object." }
+                $n = [string]$it.Name
+                if (-not $n.Trim()) { throw "$sec item $i has no Name." }
+                $key = $n.Trim().ToLowerInvariant()
+                if ($seen.ContainsKey($key)) { throw "$sec has two items named '$n'. Names must be unique within a section." }
+                $seen[$key] = $true
+                if ($sec -eq 'Websites' -and -not ([string]$it.Url -match '^https?://\S+$')) { throw "Website '$n' needs a Url starting with http:// or https://." }
+            }
+            $counts[$sec] = $i
+        }
+        return $counts
+    }
+
+    function Save-ConfigText([string]$text, [string]$what) {
+        if (Test-Path -LiteralPath $configPath) {
+            if (-not (Test-Path -LiteralPath $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
+            $bk = Join-Path $backupDir ('config-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+            Copy-Item -LiteralPath $configPath -Destination $bk
+            Get-ChildItem -LiteralPath $backupDir -Filter 'config-*.json' | Sort-Object Name -Descending | Select-Object -Skip 20 | Remove-Item -Force
+        }
+        $tmp = "$configPath.tmp"
+        [System.IO.File]::WriteAllText($tmp, $text, $utf8)
+        Move-Item -LiteralPath $tmp -Destination $configPath -Force
+        $Shared.Wake = $true
+        Log "Config $what from the settings page (previous version kept in config-backups)"
+    }
+
+    function Handle($ctx) {
+        $req = $ctx.Request
+        # Only answer requests addressed to localhost (blocks DNS-rebinding tricks from web pages).
+        if ($allowedHosts -notcontains ([string]$req.Headers['Host']).ToLowerInvariant()) { Send $ctx 403 'text/plain' 'Forbidden' $null; return }
+        $method = $req.HttpMethod.ToUpperInvariant()
+        $path = $req.Url.AbsolutePath.TrimEnd('/').ToLowerInvariant()
+        if (-not $path) { $path = '/' }
+
+        if ($method -ne 'GET') {
+            # Changes must come from the settings page itself. Other web pages can't add this header
+            # to a cross-site request, so a malicious site can't rewrite the config through your browser.
+            $origin = [string]$req.Headers['Origin']
+            if ([string]$req.Headers['X-UpMon'] -ne '1' -or ($origin -and $allowedOrigins -notcontains $origin.ToLowerInvariant())) {
+                Send-Json $ctx 403 @{ error = 'Blocked: changes are only accepted from the UpMon settings page.' }
+                return
+            }
+        }
+
+        switch ("$method $path") {
+            'GET /' { $ctx.Response.Redirect('/dashboard'); return }
+            'GET /dashboard' {
+                $f = Join-Path $Shared.OutputFolder 'dashboard.html'
+                if (Test-Path -LiteralPath $f) { Send $ctx 200 'text/html; charset=utf-8' ([System.IO.File]::ReadAllBytes($f)) $null }
+                else { Send $ctx 200 'text/html; charset=utf-8' '<!DOCTYPE html><meta http-equiv="refresh" content="3"><body style="font-family:Segoe UI,sans-serif;background:#12151b;color:#e6e9ef;padding:40px">UpMon is running its first check&hellip;</body>' $null }
+                return
+            }
+            'GET /settings' {
+                $f = Join-Path $Shared.ScriptDir 'settings.html'
+                Send $ctx 200 'text/html; charset=utf-8' ([System.IO.File]::ReadAllBytes($f)) @{ 'X-Frame-Options' = 'DENY' }
+                return
+            }
+            'GET /api/config' {
+                Send-Json $ctx 200 @{ version = (Get-ConfigVersion); path = $configPath; text = [System.IO.File]::ReadAllText($configPath, $utf8) }
+                return
+            }
+            'PUT /api/config' {
+                # Refuse to overwrite edits someone made to the file after this page loaded it.
+                if ([string]$req.Headers['X-UpMon-Version'] -ne (Get-ConfigVersion)) {
+                    Send-Json $ctx 409 @{ error = 'config.json was changed since this page loaded it.' }
+                    return
+                }
+                $text = Read-Body $req
+                try { [void](Test-ConfigText $text) } catch { Send-Json $ctx 400 @{ error = $_.Exception.Message }; return }
+                Save-ConfigText $text 'saved'
+                Send-Json $ctx 200 @{ ok = $true; version = (Get-ConfigVersion) }
+                return
+            }
+            'POST /api/import' {
+                $text = Read-Body $req
+                try { $counts = Test-ConfigText $text } catch { Send-Json $ctx 400 @{ error = $_.Exception.Message }; return }
+                Save-ConfigText $text 'replaced by an import'
+                Send-Json $ctx 200 @{ ok = $true; version = (Get-ConfigVersion); counts = $counts }
+                return
+            }
+            'GET /api/export' {
+                $name = 'upmon-config-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmm')
+                Send $ctx 200 'application/json; charset=utf-8' ([System.IO.File]::ReadAllBytes($configPath)) @{ 'Content-Disposition' = "attachment; filename=""$name""" }
+                return
+            }
+            'GET /api/status' {
+                $f = Join-Path $Shared.OutputFolder 'status.json'
+                if (Test-Path -LiteralPath $f) { Send $ctx 200 'application/json; charset=utf-8' ([System.IO.File]::ReadAllBytes($f)) $null }
+                else { Send $ctx 200 'application/json; charset=utf-8' '{}' $null }
+                return
+            }
+            default { Send $ctx 404 'text/plain' 'Not found' $null }
+        }
+    }
+
+    try {
+        $listener = New-Object System.Net.HttpListener
+        $listener.Prefixes.Add("http://localhost:$port/")
+        $listener.Start()
+        $Shared.WebStarted = $true
+    } catch {
+        $Shared.WebError = $_.Exception.Message
+        return
+    }
+    while ($listener.IsListening) {
+        try { $ctx = $listener.GetContext() } catch { break }
+        try { Handle $ctx }
+        catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
+        finally { try { $ctx.Response.Close() } catch { } }
+    }
+}
+
+$Shared = [hashtable]::Synchronized(@{
+    Wake = $false; WebStarted = $false; WebError = $null
+    Log = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+})
+
+function Start-WebServer($config, [string]$configPath) {
+    $port = $config.Settings.WebPort
+    if ($port -le 0) { return $false }
+    $Shared.Port = $port
+    $Shared.ConfigPath = (Resolve-Path -LiteralPath $configPath).ProviderPath
+    $Shared.ScriptDir = $PSScriptRoot
+    $Shared.OutputFolder = $config.Settings.OutputFolder
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($WebServerScript).AddArgument($Shared)
+    $script:WebServer = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+    $until = (Get-Date).AddSeconds(5)
+    while (-not $Shared.WebStarted -and -not $Shared.WebError -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    if ($Shared.WebStarted) { return $true }
+    $why = if ($Shared.WebError) { $Shared.WebError } else { 'it did not start in time' }
+    Write-Log "Settings page not available on port ${port}: $why" 'Yellow'
+    Write-Log "Monitoring continues. If the port is in use, set Settings.WebPort to another number (or 0 to turn the page off)." 'Yellow'
+    return $false
+}
+
+function Write-WebLog {
+    $m = $null
+    while ($Shared.Log.TryDequeue([ref]$m)) { Write-Log $m 'Cyan' }
+}
+
+#endregion
+
 #region ---------- Main ------------------------------------------------------------------------
 
 # First run: create config.json from the example so there's something to edit.
@@ -851,7 +1054,12 @@ $firstRun = $true
 $configStamp = (Get-Item $ConfigPath).LastWriteTimeUtc
 
 Write-Log "UpMon started: $($config.Targets.Count) targets, every $($config.Settings.IntervalSeconds)s. Ctrl+C to stop." 'Cyan'
-Write-Log "Dashboard: $(Join-Path $config.Settings.OutputFolder 'dashboard.html')" 'Cyan'
+Write-Log "Dashboard file: $(Join-Path $config.Settings.OutputFolder 'dashboard.html')" 'Cyan'
+$webOn = $false
+if (-not $Once) {
+    $webOn = Start-WebServer $config $ConfigPath
+    if ($webOn) { Write-Log "Dashboard: http://localhost:$($Shared.Port)/   Settings: http://localhost:$($Shared.Port)/settings   (this PC only)" 'Cyan' }
+}
 
 while ($true) {
     $started = Get-Date
@@ -859,7 +1067,7 @@ while ($true) {
         # Pick up config edits without restarting.
         $stamp = (Get-Item $ConfigPath).LastWriteTimeUtc
         if ($stamp -ne $configStamp) {
-            try { $config = Read-Config $ConfigPath; $configStamp = $stamp; Write-Log "Config reloaded ($($config.Targets.Count) targets)" 'Cyan' }
+            try { $config = Read-Config $ConfigPath; $configStamp = $stamp; $Shared.OutputFolder = $config.Settings.OutputFolder; Write-Log "Config reloaded ($($config.Targets.Count) targets)" 'Cyan' }
             catch { Write-Log "Config change ignored: $($_.Exception.Message)" 'Red' }
         }
 
@@ -880,7 +1088,8 @@ while ($true) {
         Send-Alerts $events $config
 
         if ($firstRun -and -not $Once -and $config.Settings.OpenDashboard -and $env:OS -eq 'Windows_NT') {
-            Start-Process (Join-Path $config.Settings.OutputFolder 'dashboard.html')
+            if ($webOn) { Start-Process "http://localhost:$($Shared.Port)/" }
+            else { Start-Process (Join-Path $config.Settings.OutputFolder 'dashboard.html') }
         }
         $firstRun = $false
     } catch {
@@ -888,8 +1097,14 @@ while ($true) {
     }
 
     if ($Once) { break }
-    $wait = $config.Settings.IntervalSeconds - ((Get-Date) - $started).TotalSeconds
-    if ($wait -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($wait)) }
+    # Wait for the next check, but wake early when the settings page saves a change.
+    $next = $started.AddSeconds($config.Settings.IntervalSeconds)
+    while ((Get-Date) -lt $next) {
+        Write-WebLog
+        if ($Shared.Wake) { $Shared.Wake = $false; break }
+        Start-Sleep -Milliseconds 500
+    }
+    Write-WebLog
 }
 
 #endregion

@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UpMon settings</title>
+<script>
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('upmon-theme'); } catch (e) {}
+    document.documentElement.setAttribute('data-theme', saved === 'light' ? 'light' : 'dark');
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #12151b; --panel: #1b1f27; --panel2: #222733; --text: #e6e9ef; --muted: #98a1b3; --line: #2b313d;
+    --ok: #3ccf7d; --ok-bg: #173325; --maint: #6ea2ff; --maint-bg: #1a2742;
+    --warn: #f0b545; --warn-bg: #3a2e14; --bad: #ff6b6b; --bad-bg: #401c1f; --unk: #98a1b3; --unk-bg: #262b35;
+    --accent: #6ea2ff; --accent-text: #0e1420;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6f8; --panel: #ffffff; --panel2: #f8f9fb; --text: #1d2330; --muted: #677084; --line: #e3e6ec;
+    --ok: #1f9d55; --ok-bg: #e6f6ed; --maint: #2f6fd6; --maint-bg: #e8f0fd;
+    --warn: #b7791f; --warn-bg: #fdf3e1; --bad: #d03838; --bad-bg: #fde8e8; --unk: #7a8294; --unk-bg: #eef0f3;
+    --accent: #2f6fd6; --accent-text: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .meta, .muted { color: var(--muted); font-size: 13px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  main { padding: 20px 28px 60px; max-width: 1200px; margin: 0 auto; display: grid; gap: 18px; }
+
+  .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .btn.danger { color: var(--bad); }
+  .btn.danger.solid { background: var(--bad); border-color: var(--bad); color: var(--accent-text); font-weight: 600; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+
+  #lists { display: grid; gap: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .panel-head .count { color: var(--muted); font-size: 13px; }
+  .panel-head .btn { margin-left: auto; }
+
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.name { font-weight: 600; width: 26%; word-break: break-word; }
+  td.detail { color: var(--muted); font-size: 13px; word-break: break-all; }
+  td.state { width: 120px; }
+  td.actions { width: 1%; white-space: nowrap; text-align: right; }
+  td.actions .btn { margin-left: 4px; }
+  tr.disabled td.name, tr.disabled td.detail { opacity: .5; }
+  .empty { color: var(--muted); padding: 10px 6px; border-top: 1px solid var(--line); }
+
+  .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; white-space: nowrap; color: var(--unk); background: var(--unk-bg); }
+  .pill.Operational { color: var(--ok); background: var(--ok-bg); }
+  .pill.Maintenance { color: var(--maint); background: var(--maint-bg); }
+  .pill.Degraded { color: var(--warn); background: var(--warn-bg); }
+  .pill.Outage { color: var(--bad); background: var(--bad-bg); }
+
+  .io { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .io { grid-template-columns: 1fr; } td.detail { display: none; } }
+  .io p { margin: 6px 0 12px; }
+  .preview { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; }
+  .preview.bad { border-color: var(--bad); color: var(--bad); }
+  .preview ul { margin: 6px 0 0; padding-left: 18px; }
+  .warnline { color: var(--warn); }
+  input[type=file] { font: inherit; font-size: 13px; color: var(--muted); max-width: 100%; }
+
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(560px, 94vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .55); }
+  dialog form { padding: 20px 22px; display: grid; gap: 12px; }
+  .field { display: grid; gap: 4px; }
+  .field label { font-weight: 600; font-size: 13px; }
+  .field .help { color: var(--muted); font-size: 12px; }
+  .field input[type=text], .field input[type=number], .field select {
+    font: inherit; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%;
+  }
+  .field input:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .field.check { grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; }
+  .field.check .help { grid-column: 2; }
+  .field.invalid input { border-color: var(--bad); }
+  .err { color: var(--bad); font-size: 13px; min-height: 1em; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); font-weight: 600; max-width: 90vw; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 10; }
+  .toast.bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+  .banner { padding: 12px 16px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>UpMon settings</h1>
+    <div class="meta" id="meta">Loading&hellip;</div>
+  </div>
+  <div class="controls">
+    <a class="btn" href="/dashboard">&larr; Dashboard</a>
+    <button class="btn" id="themeBtn" type="button"></button>
+  </div>
+</header>
+
+<main>
+  <div class="banner" id="loadError" hidden></div>
+  <div id="lists"></div>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Backup &amp; restore</h2></div>
+    <div class="io">
+      <div>
+        <strong>Export</strong>
+        <p class="muted">Download the current config as a file, to keep a copy or move UpMon to another PC.
+          It includes your Teams webhook URL and email settings, so store it somewhere private.</p>
+        <a class="btn" id="exportBtn" href="/api/export" download>Export config</a>
+      </div>
+      <div>
+        <strong>Import</strong>
+        <p class="muted">Replace the whole current config with a file. The current version is kept in
+          <code>config-backups</code> next to config.json in case you need it back.</p>
+        <input type="file" id="importFile" accept=".json,application/json">
+        <div class="preview" id="importPreview" hidden></div>
+        <button class="btn danger solid" id="importBtn" type="button" disabled>Replace current config</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="muted" id="footnote"></p>
+</main>
+
+<dialog id="editor">
+  <form id="editorForm" novalidate>
+    <h2 id="edTitle"></h2>
+    <div id="edFields" style="display:grid;gap:12px"></div>
+    <div class="err" id="edErr"></div>
+    <div class="dlg-actions">
+      <button class="btn" type="button" id="edCancel">Cancel</button>
+      <button class="btn primary" type="submit" id="edSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+'use strict';
+
+const SECTIONS = [
+  { key: 'StatusPages', kind: 'statuspage', title: 'Vendor status pages', noun: 'status page' },
+  { key: 'Websites', kind: 'website', title: 'Cloud websites', noun: 'website' },
+  { key: 'Servers', kind: 'server', title: 'On-premise servers', noun: 'server' }
+];
+
+const TYPES = [
+  ['auto', 'Auto-detect (Atlassian Statuspage or Instatus)'],
+  ['statuspage', 'Atlassian Statuspage'],
+  ['instatus', 'Instatus'],
+  ['statusio', 'Status.io'],
+  ['slack', 'Slack'],
+  ['google', 'Google Workspace / Google Cloud'],
+  ['rss', 'RSS / Atom feed']
+];
+const TYPE_LABEL = Object.fromEntries(TYPES.map(([k, v]) => [k, v.replace(/ \(.*\)$/, '')]));
+TYPE_LABEL.auto = 'Auto-detect';
+
+const URL_RE = /^https?:\/\/\S+$/i;
+
+// Form fields per kind. show/req/ph/help may depend on the status page Type (t).
+const FIELDS = {
+  statuspage: [
+    { k: 'Name', label: 'Name', req: () => true, ph: () => 'e.g. Zoom', help: () => 'Shown on the dashboard and in alerts.' },
+    { k: 'Type', label: 'Type', input: 'select', options: TYPES, def: 'auto' },
+    { k: 'Url', label: 'Status page URL', input: 'url', show: t => t !== 'slack', req: t => t !== 'slack' && t !== 'statusio',
+      ph: t => t === 'google' ? 'https://www.google.com/appsstatus/dashboard/incidents.json' : t === 'rss' ? 'https://status.vendor.com/history.rss' : 'https://status.vendor.com',
+      help: t => ({
+        auto: 'Paste the vendor\u2019s status page address. Tip: if <URL>/api/v2/summary.json opens in a browser, it will work.',
+        statuspage: 'The status page address, e.g. https://www.githubstatus.com',
+        instatus: 'The status page address.',
+        statusio: 'Optional: the public page address, used for the \u201cStatus page\u201d link.',
+        google: 'The incidents.json feed. Google Workspace: https://www.google.com/appsstatus/dashboard/incidents.json \u2014 Google Cloud: https://status.cloud.google.com/incidents.json',
+        rss: 'The RSS or Atom feed address.'
+      })[t] },
+    { k: 'PageId', label: 'Status.io page ID', show: t => t === 'statusio', req: t => t === 'statusio', help: () => 'The ID in the page\u2019s public API link (api.status.io/1.0/status/<page id>).' },
+    { k: 'Link', label: 'Link to open (optional)', input: 'url', show: t => t === 'google' || t === 'rss', help: () => 'The human-readable status page, for the \u201cStatus page\u201d link on the card.' },
+    { k: 'RecentHours', label: 'Show as degraded if a post is newer than (hours)', input: 'number', show: t => t === 'rss', ph: () => '6' },
+    { k: 'Components', label: 'Only these components (optional)', input: 'list', show: t => ['auto', 'statuspage', 'google'].includes(t),
+      ph: () => 'e.g. Login, API, Gmail', help: () => 'Comma-separated. Leave empty to watch everything the vendor reports.' },
+    { k: 'ShowHistory', label: 'Show the 24-hour history bar', input: 'check', def: true, omitIfDefault: true, show: t => ['auto', 'statuspage', 'google'].includes(t) },
+    { k: 'Group', label: 'Group (optional)', help: () => 'A small label under the name, e.g. \u201cFinance apps\u201d.' }
+  ],
+  website: [
+    { k: 'Name', label: 'Name', req: () => true, ph: () => 'e.g. Expense portal' },
+    { k: 'Url', label: 'URL', input: 'url', req: () => true, ph: () => 'https://app.vendor.com/login' },
+    { k: 'Contains', label: 'Page must contain this text (optional)', ph: () => 'e.g. Sign in', help: () => 'Catches error pages that still load. Not case-sensitive.' },
+    { k: 'ExpectedStatus', label: 'OK status codes (optional)', input: 'intlist', min: 100, max: 599, ph: () => 'e.g. 200, 302', help: () => 'Comma-separated. Leave empty to accept any 2xx or 3xx response.' },
+    { k: 'SlowMs', label: 'Mark as degraded if slower than (ms, optional)', input: 'number', ph: () => 'e.g. 3000' },
+    { k: 'Group', label: 'Group (optional)' }
+  ],
+  server: [
+    { k: 'Name', label: 'Name', req: () => true, ph: () => 'e.g. SQL01' },
+    { k: 'Host', label: 'Host name or IP address', req: () => true, ph: () => 'sql01.corp.local' },
+    { k: 'Ping', label: 'Ping', input: 'check', def: true, help: () => 'Turn off if the server blocks ping (ICMP).' },
+    { k: 'Ports', label: 'TCP ports that must be open (optional)', input: 'intlist', min: 1, max: 65535, ph: () => 'e.g. 445, 1433, 3389' },
+    { k: 'Services', label: 'Windows services that must be running (optional)', input: 'list', ph: () => 'e.g. MSSQLSERVER, W3SVC',
+      help: () => 'Service names or display names, comma-separated. Needs admin rights on the server.' },
+    { k: 'Group', label: 'Group (optional)' }
+  ]
+};
+
+const HEADER = '// UpMon configuration, last saved from the settings page.\n' +
+               '// Lines starting with // are comments. Every option is explained in config.example.json and the README.\n';
+
+let cfg = null, version = null, configPath = '', statusById = {}, lastStatusAt = null;
+let editing = null;   // { sec, index }  index = -1 for a new item
+let importText = null;
+
+const $ = id => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function stripComments(t) { return t.replace(/^\s*\/\/.*$/gm, ''); }
+// UpMon (PowerShell) accepts a trailing comma before } or ], which is easy to leave when hand-editing.
+// Remove those (outside of strings) so the browser's stricter parser reads the same files.
+function stripTrailingCommas(t) {
+  let out = '', inStr = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { out += c; if (c === '\\') { out += t[++i] || ''; } else if (c === '"') inStr = false; continue; }
+    if (c === '"') { inStr = true; out += c; continue; }
+    if (c === ',') {
+      let j = i + 1;
+      while (j < t.length && /\s/.test(t[j])) j++;
+      if (t[j] === '}' || t[j] === ']') continue;
+    }
+    out += c;
+  }
+  return out;
+}
+function parseConfig(t) {
+  const o = JSON.parse(stripTrailingCommas(stripComments(t)));
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('The config must be a JSON object.');
+  return o;
+}
+
+function toast(msg, bad) {
+  const t = $('toast');
+  t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, bad ? 9000 : 5000);
+}
+
+async function api(method, url, body, headers) {
+  const h = Object.assign({ 'X-UpMon': '1' }, headers || {});
+  if (body != null) h['Content-Type'] = 'text/plain; charset=utf-8';
+  const r = await fetch(url, { method, headers: h, body, cache: 'no-store' });
+  let data = null;
+  try { data = await r.json(); } catch (e) { }
+  if (!r.ok) {
+    const err = new Error((data && data.error) || ('HTTP ' + r.status));
+    err.status = r.status;
+    throw err;
+  }
+  return data;
+}
+
+// ---------- load / save ----------
+
+async function load() {
+  try {
+    const d = await api('GET', '/api/config');
+    version = d.version; configPath = d.path;
+    try { cfg = parseConfig(d.text); }
+    catch (e) {
+      cfg = null;
+      showLoadError('config.json can\u2019t be read (' + e.message + '). Fix it in a text editor, or use Import below to replace it.');
+    }
+    if (cfg) $('loadError').hidden = true;
+    $('meta').textContent = 'Changes are saved to config.json straight away and checked within seconds.';
+    $('footnote').textContent = 'Config file: ' + configPath + '. Saving from this page rewrites the file without the explanatory comments; ' +
+      'config.example.json keeps the full reference. Earlier versions are kept in config-backups.';
+    render();
+  } catch (e) {
+    showLoadError('Can\u2019t reach UpMon (' + e.message + '). Is UpMon.ps1 still running on this PC?');
+  }
+}
+
+function showLoadError(msg) { const b = $('loadError'); b.textContent = msg; b.hidden = false; }
+
+async function save(successMsg) {
+  const text = HEADER + JSON.stringify(cfg, null, 2) + '\n';
+  try {
+    const d = await api('PUT', '/api/config', text, { 'X-UpMon-Version': version });
+    version = d.version;
+    toast(successMsg + ' Checking now\u2026');
+    render();
+    setTimeout(refreshStatus, 4000);
+    return true;
+  } catch (e) {
+    if (e.status === 409) toast('Not saved: config.json was changed by someone else meanwhile. The latest version is now loaded; please make your change again.', true);
+    else toast('Not saved: ' + e.message, true);
+    await load();
+    return false;
+  }
+}
+
+// ---------- live status pills ----------
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/api/status', { cache: 'no-store' });
+    const d = await r.json();
+    statusById = {};
+    (d.items || []).forEach(i => { statusById[i.Id] = i; });
+    lastStatusAt = d.generatedAt || null;
+    if (cfg) render();
+  } catch (e) { }
+}
+
+// ---------- list rendering ----------
+
+function describe(kind, it) {
+  if (kind === 'statuspage') {
+    const t = (it.Type || 'auto').toLowerCase();
+    const bits = [TYPE_LABEL[t] || t];
+    if (t === 'slack') bits.push('slack-status.com');
+    else if (t === 'statusio') bits.push('page ' + (it.PageId || '?'));
+    else if (it.Url) bits.push(it.Url);
+    if (Array.isArray(it.Components) && it.Components.length) bits.push('only: ' + it.Components.join(', '));
+    return bits.join(' \u00b7 ');
+  }
+  if (kind === 'website') {
+    const bits = [it.Url || ''];
+    if (it.Contains) bits.push('must contain \u201c' + it.Contains + '\u201d');
+    if (it.SlowMs) bits.push('slow > ' + it.SlowMs + ' ms');
+    return bits.join(' \u00b7 ');
+  }
+  const bits = [it.Host || it.Name];
+  if (it.Ping !== false) bits.push('ping');
+  if (Array.isArray(it.Ports) && it.Ports.length) bits.push('ports ' + it.Ports.join(', '));
+  if (Array.isArray(it.Services) && it.Services.length) bits.push('services ' + it.Services.join(', '));
+  return bits.join(' \u00b7 ');
+}
+
+function render() {
+  const root = $('lists');
+  root.textContent = '';
+  if (!cfg) return;
+  SECTIONS.forEach(sec => {
+    const items = Array.isArray(cfg[sec.key]) ? cfg[sec.key] : [];
+    const panel = el('section', 'panel');
+    const head = el('div', 'panel-head');
+    head.appendChild(el('h2', null, sec.title));
+    head.appendChild(el('span', 'count', items.length + ' configured'));
+    const add = el('button', 'btn primary', '+ Add ' + sec.noun);
+    add.type = 'button';
+    add.onclick = () => openEditor(sec, -1);
+    head.appendChild(add);
+    panel.appendChild(head);
+
+    if (!items.length) {
+      panel.appendChild(el('div', 'empty', 'Nothing here yet.'));
+    } else {
+      const table = el('table');
+      items.forEach((it, idx) => {
+        const disabled = !!it.Disabled;
+        const tr = el('tr', disabled ? 'disabled' : '');
+        const st = el('td', 'state');
+        let label = 'Pending', cls = '';
+        const live = statusById[sec.kind + ':' + String(it.Name || '').toLowerCase()];
+        if (disabled) label = 'Disabled';
+        else if (live) { label = live.Status; cls = live.Status; }
+        const pill = el('span', 'pill ' + cls, label);
+        if (live && !disabled) pill.title = live.Summary || '';
+        if (!live && !disabled) pill.title = 'Not checked yet: the next check runs within a few seconds of saving.';
+        st.appendChild(pill);
+        tr.appendChild(st);
+        tr.appendChild(el('td', 'name', it.Name || '(no name)'));
+        tr.appendChild(el('td', 'detail', describe(sec.kind, it)));
+        const act = el('td', 'actions');
+        const b1 = el('button', 'btn small', 'Edit'); b1.type = 'button'; b1.onclick = () => openEditor(sec, idx);
+        const b2 = el('button', 'btn small', disabled ? 'Enable' : 'Disable'); b2.type = 'button';
+        b2.title = disabled ? 'Start monitoring this again' : 'Stop monitoring without deleting it';
+        b2.onclick = async () => {
+          if (disabled) delete it.Disabled; else it.Disabled = true;
+          await save((disabled ? 'Enabled ' : 'Disabled ') + it.Name + '.');
+        };
+        const b3 = el('button', 'btn small danger', 'Delete'); b3.type = 'button';
+        b3.onclick = async () => {
+          if (!confirm('Delete \u201c' + it.Name + '\u201d? It will no longer be monitored.')) return;
+          items.splice(idx, 1);
+          await save('Deleted ' + it.Name + '.');
+        };
+        act.append(b1, b2, b3);
+        tr.appendChild(act);
+        table.appendChild(tr);
+      });
+      panel.appendChild(table);
+    }
+    root.appendChild(panel);
+  });
+}
+
+// ---------- add / edit dialog ----------
+
+function currentType() {
+  const s = document.querySelector('#edFields [data-k="Type"]');
+  return s ? s.value : 'auto';
+}
+
+function openEditor(sec, index) {
+  editing = { sec, index };
+  const it = index >= 0 ? cfg[sec.key][index] : {};
+  $('edTitle').textContent = (index >= 0 ? 'Edit ' : 'Add ') + sec.noun;
+  $('edErr').textContent = '';
+  const box = $('edFields');
+  box.textContent = '';
+  FIELDS[sec.kind].forEach(f => {
+    const wrap = el('div', 'field' + (f.input === 'check' ? ' check' : ''));
+    wrap.dataset.field = f.k;
+    const id = 'f_' + f.k;
+    let input;
+    if (f.input === 'select') {
+      input = el('select');
+      f.options.forEach(([v, l]) => { const o = el('option', null, l); o.value = v; input.appendChild(o); });
+      let tv = String(it[f.k] || f.def || '').toLowerCase();
+      if (tv === 'atlassian') tv = 'statuspage';   // older alias for the same thing
+      input.value = tv;
+      if (!input.value) input.value = f.def;
+      input.onchange = applyVisibility;
+    } else if (f.input === 'check') {
+      input = el('input'); input.type = 'checkbox';
+      input.checked = it[f.k] === undefined ? !!f.def : !!it[f.k];
+    } else {
+      input = el('input');
+      input.type = f.input === 'number' ? 'number' : 'text';
+      if (f.input === 'number') { input.min = '1'; input.step = '1'; }
+      const v = it[f.k];
+      input.value = v == null ? '' : (Array.isArray(v) ? v.join(', ') : String(v));
+      input.autocomplete = 'off'; input.spellcheck = false;
+    }
+    input.id = id;
+    input.dataset.k = f.k;
+    const label = el('label', null, f.label); label.htmlFor = id;
+    if (f.input === 'check') { wrap.append(input, label); }
+    else { wrap.append(label, input); }
+    const help = el('div', 'help'); help.dataset.help = '1';
+    wrap.appendChild(help);
+    box.appendChild(wrap);
+  });
+  applyVisibility();
+  $('editor').showModal();
+  const first = box.querySelector('input[type=text]');
+  if (first) first.focus();
+}
+
+function applyVisibility() {
+  const kind = editing.sec.kind, t = currentType();
+  FIELDS[kind].forEach(f => {
+    const wrap = document.querySelector('#edFields [data-field="' + f.k + '"]');
+    wrap.hidden = f.show ? !f.show(t) : false;
+    const input = wrap.querySelector('[data-k]');
+    if (f.ph && input.tagName === 'INPUT') input.placeholder = f.ph(t);
+    const help = wrap.querySelector('[data-help]');
+    const h = f.help ? f.help(t) : '';
+    help.textContent = h || ''; help.hidden = !h;
+  });
+}
+
+function collect() {
+  const { sec, index } = editing;
+  const kind = sec.kind, t = currentType();
+  const base = index >= 0 ? JSON.parse(JSON.stringify(cfg[sec.key][index])) : {};
+  const out = index >= 0 ? base : {};
+  const errors = [];
+  document.querySelectorAll('#edFields .field').forEach(w => w.classList.remove('invalid'));
+  const bad = (f, msg) => { errors.push(msg); document.querySelector('#edFields [data-field="' + f.k + '"]').classList.add('invalid'); };
+
+  FIELDS[kind].forEach(f => {
+    const visible = f.show ? f.show(t) : true;
+    if (!visible) { delete out[f.k]; return; }
+    const input = document.querySelector('#edFields [data-k="' + f.k + '"]');
+    if (f.input === 'check') {
+      if (f.omitIfDefault && input.checked === f.def) delete out[f.k]; else out[f.k] = input.checked;
+      return;
+    }
+    const raw = input.value.trim();
+    const required = f.req ? f.req(t) : false;
+    if (!raw) {
+      if (required) bad(f, f.label + ' is required.');
+      delete out[f.k];
+      return;
+    }
+    if (f.input === 'select') { if (f.k === 'Type' && raw === 'auto') delete out[f.k]; else out[f.k] = raw; return; }
+    if (f.input === 'url') { if (!URL_RE.test(raw)) bad(f, f.label + ' must start with http:// or https://'); out[f.k] = raw; return; }
+    if (f.input === 'number') {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1) bad(f, f.label + ' must be a whole number above 0.');
+      out[f.k] = n; return;
+    }
+    if (f.input === 'list') { out[f.k] = raw.split(',').map(s => s.trim()).filter(Boolean); return; }
+    if (f.input === 'intlist') {
+      const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+      const nums = parts.map(Number);
+      if (nums.some(n => !Number.isInteger(n) || n < f.min || n > f.max)) bad(f, f.label.replace(/ \(optional\)$/, '') + ': use whole numbers from ' + f.min + ' to ' + f.max + ', separated by commas.');
+      out[f.k] = nums; return;
+    }
+    out[f.k] = raw;
+  });
+
+  // Names identify items in alerts and saved state, so they must be unique within a section.
+  const name = (out.Name || '').toLowerCase();
+  const dup = (cfg[sec.key] || []).some((o, i) => i !== index && String(o.Name || '').trim().toLowerCase() === name);
+  if (name && dup) bad(FIELDS[kind][0], 'There is already a ' + sec.noun + ' called \u201c' + out.Name + '\u201d.');
+
+  if (kind === 'server' && out.Ping === false && !(out.Ports && out.Ports.length) && !(out.Services && out.Services.length)) {
+    errors.push('A server needs at least one check: ping, a port or a service.');
+  }
+
+  // New items: put Name first so the file stays readable.
+  if (index < 0) {
+    const ordered = { Name: out.Name };
+    Object.keys(out).forEach(k => { if (k !== 'Name') ordered[k] = out[k]; });
+    return { obj: ordered, errors };
+  }
+  return { obj: out, errors };
+}
+
+$('editorForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const { obj, errors } = collect();
+  if (errors.length) { $('edErr').textContent = errors.join(' '); return; }
+  const { sec, index } = editing;
+  if (!Array.isArray(cfg[sec.key])) cfg[sec.key] = [];
+  if (index >= 0) cfg[sec.key][index] = obj; else cfg[sec.key].push(obj);
+  $('edSave').disabled = true;
+  const ok = await save((index >= 0 ? 'Saved ' : 'Added ') + obj.Name + '.');
+  $('edSave').disabled = false;
+  if (ok) $('editor').close();
+  else $('editor').close();
+});
+$('edCancel').onclick = () => $('editor').close();
+
+// ---------- import ----------
+
+$('importFile').addEventListener('change', async () => {
+  const file = $('importFile').files[0];
+  const box = $('importPreview');
+  importText = null; $('importBtn').disabled = true;
+  if (!file) { box.hidden = true; return; }
+  const text = await file.text();
+  box.hidden = false; box.className = 'preview'; box.textContent = '';
+  let o;
+  try { o = parseConfig(text); }
+  catch (e) { box.className = 'preview bad'; box.textContent = file.name + ' can\u2019t be used: ' + e.message; return; }
+  const has = k => Object.prototype.hasOwnProperty.call(o, k);
+  if (!['Settings', 'Alerts', 'StatusPages', 'Websites', 'Servers'].some(has)) {
+    box.className = 'preview bad'; box.textContent = file.name + ' doesn\u2019t look like an UpMon config.'; return;
+  }
+  box.appendChild(el('div', null, file.name + ' contains:'));
+  const ul = el('ul');
+  SECTIONS.forEach(s => ul.appendChild(el('li', null, (Array.isArray(o[s.key]) ? o[s.key].length : 0) + ' ' + s.title.toLowerCase())));
+  const alerts = o.Alerts || {};
+  const on = [];
+  if (alerts.Teams && alerts.Teams.Enabled) on.push('Teams');
+  if (alerts.Email && alerts.Email.Enabled) on.push('email');
+  ul.appendChild(el('li', null, 'Alerts: ' + (on.length ? on.join(' and ') : 'none turned on')));
+  box.appendChild(ul);
+  if (!has('Alerts')) box.appendChild(el('div', 'warnline', 'Warning: this file has no Alerts section, so alerts will be off after importing.'));
+  if (!has('Settings')) box.appendChild(el('div', 'warnline', 'This file has no Settings section, so defaults will be used (title, check interval, output folder, logo).'));
+  importText = text;
+  $('importBtn').disabled = false;
+});
+
+$('importBtn').onclick = async () => {
+  if (!importText) return;
+  if (!confirm('Replace the current config with this file? The current version will be kept in config-backups.')) return;
+  try {
+    await api('POST', '/api/import', importText);
+    toast('Config replaced. Checking now\u2026');
+    $('importFile').value = ''; $('importPreview').hidden = true; $('importBtn').disabled = true; importText = null;
+    await load();
+    setTimeout(refreshStatus, 4000);
+  } catch (e) { toast('Import failed: ' + e.message, true); }
+};
+
+// ---------- theme ----------
+
+const themeBtn = $('themeBtn');
+function showThemeBtn() {
+  themeBtn.textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '\u263e Dark' : '\u2600 Light';
+}
+themeBtn.onclick = () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('upmon-theme', next); } catch (e) { }
+  showThemeBtn();
+};
+showThemeBtn();
+
+load().then(refreshStatus);
+setInterval(refreshStatus, 10000);
+</script>
+</body>
+</html>

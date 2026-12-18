@@ -31,6 +31,7 @@
     --stale-text: #ffffff;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
@@ -38,7 +39,8 @@
   h1 { font-size: 20px; margin: 0; font-weight: 600; }
   .meta { color: var(--muted); font-size: 13px; }
   .controls { display: flex; gap: 8px; align-items: center; }
-  button.toggle { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  a.toggle { text-decoration: none; display: inline-block; }
+  button.toggle, a.toggle { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
   button.toggle[aria-pressed="true"] { background: var(--text); color: var(--panel); border-color: var(--text); }
   main { padding: 20px 28px 40px; max-width: 1600px; margin: 0 auto; }
 
@@ -107,6 +109,7 @@
     </div>
   </div>
   <div class="controls">
+    <a class="toggle" id="settingsLink" href="/settings" hidden title="Add or change what UpMon monitors">&#9881; Settings</a>
     <button class="toggle" id="themeBtn" title="Switch between dark and light mode"></button>
     <button class="toggle" id="issuesBtn" aria-pressed="false" title="Show only items with problems">Issues only</button>
   </div>
@@ -338,6 +341,12 @@ themeBtn.addEventListener('click', () => {
   try { localStorage.setItem('upmon-theme', next); } catch (e) {}
   showThemeBtn();
 });
+
+// The Settings button only works when this page is served by UpMon on the monitor PC
+// (http://localhost:PORT/), not when the file is opened from a network share.
+if (/^https?:$/.test(location.protocol) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  document.getElementById('settingsLink').hidden = false;
+}
 
 render();
 applyFilter();

@@ -6,6 +6,7 @@ A small tool that runs on one Windows PC and answers one question at a glance: *
 - **Cloud websites without a status page**: HTTP check, with an optional "page must contain this text" rule and an optional slow-response threshold.
 - **On-premise Windows servers**: ping, TCP ports (for example 445, 1433, 3389) and Windows services (for example `MSSQLSERVER`, `NTDS`, `W3SVC`).
 - **Dashboard**: a single `dashboard.html` file that refreshes itself, plus `status.json`. Dark mode by default, with a light-mode toggle and your own logo.
+- **Settings page**: add, edit and remove what's monitored, and export or import the config, from your browser on the monitor PC. No hand-editing of JSON needed.
 - **Alerts**: email (SMTP) and/or a Microsoft Teams channel, sent when something goes down and again when it recovers.
 
 There's no install, no database and no server. It's plain PowerShell, so it works with the Windows PowerShell 5.1 that ships with Windows 10/11 and Server 2016+, and with PowerShell 7. The only things it keeps on disk are three small files in `output\`.
@@ -16,13 +17,39 @@ There's no install, no database and no server. It's plain PowerShell, so it work
 
 1. Download or clone this repository to the PC that will run it, for example `C:\UpMon`.
 2. Double-click **`Start-UpMon.cmd`**. On first run it copies `config.example.json` to `config.json`.
-3. Edit `config.json`. The comments in it explain every option. Add your vendors, websites and servers; the example server entries are `"Disabled": true` until you put in real host names.
+3. Add your vendors, websites and servers on the settings page at **http://localhost:8765/settings**. You can also edit `config.json` by hand; its comments explain every option. The example server entries are disabled until you put in real host names.
 
 The dashboard opens in your browser and refreshes every check interval. Config changes are picked up on the next check, so you don't need to restart.
 
 If Windows blocks the files because they were downloaded, right-click each one, choose **Properties** and tick **Unblock**. Or run `Get-ChildItem C:\UpMon -Recurse | Unblock-File`.
 
 **Your settings stay private.** `config.json`, `smtp-credential.xml`, `output\` and a root-level `logo.png` are listed in `.gitignore`, so your real host names, Teams webhook URL and email settings are never committed. Only `config.example.json` is tracked.
+
+## Settings page
+
+While UpMon is running, open **http://localhost:8765/settings** on the PC that runs it. The dashboard served at http://localhost:8765/ also has a **⚙ Settings** button.
+
+**What you can do there:**
+- **Add vendor status pages, websites and servers** with a form. Fields that don't apply to the chosen status page type are hidden. Typos are caught before saving: bad URLs, invalid port numbers, duplicate names, and a server with no checks.
+- **Edit, disable or delete** anything already configured. Disabled items stay in the config but aren't checked or shown on the dashboard.
+- **See each item's current status** next to it, refreshed every 10 seconds.
+- **Export** the whole config as a file, to keep a copy or move UpMon to another PC. The export includes your Teams webhook URL and email settings, so store it somewhere private.
+- **Import** a config file to replace the current one. You'll see a summary of what's in the file first, with a warning if it has no alert settings.
+
+**How saving works:**
+- Changes are written to `config.json` straight away, and UpMon re-checks within a few seconds rather than waiting for the next interval.
+- Before every save or import, the previous `config.json` is copied to `config-backups\`. The last 20 versions are kept, and the folder is ignored by git.
+- Saving from the page rewrites `config.json` without its explanatory `//` comments. `config.example.json` keeps the full reference, and hand-editing `config.json` still works.
+- If someone edits `config.json` by hand while the page is open, the page refuses to overwrite their change. It reloads the latest version and asks you to redo yours.
+
+**Who can use it:**
+- Only the PC running UpMon. The page listens on `localhost`, so other computers can't reach it, and the dashboard opened from the network share has no Settings button.
+- **Anyone logged in to that PC** can use it, including other user accounts. The page can change things the monitor does with its account's rights, such as where the dashboard is written. If people you don't trust can log in to the monitor PC, turn the page off.
+- **Requests from other websites are blocked**, so a web page open in a browser on that PC can't change your config.
+
+**Settings:**
+- Use a different port with `"WebPort"` in Settings, or set it to `0` to turn the page off. A port change needs a restart.
+- The page only runs while UpMon runs continuously. It isn't available in `-Once` mode.
 
 ## Theme and logo
 
@@ -195,7 +222,9 @@ Yes. You can run the monitor from the share, or keep just the config on it. Rela
 | `Start-UpMon.cmd` | Double-click launcher |
 | `config.example.json` | Example settings, tracked in git |
 | `config.json` | Your real settings: created on first run, ignored by git |
+| `config-backups\` | Previous versions, saved automatically by the settings page (ignored by git) |
 | `dashboard-template.html` | Dashboard layout (edit colours or text here if you like) |
+| `settings.html` | The settings page served at http://localhost:8765/settings |
 | `assets/logo-example.png` | Generic placeholder logo |
 | `output\dashboard.html` | The live dashboard |
 | `output\status.json` | Current status as JSON |
